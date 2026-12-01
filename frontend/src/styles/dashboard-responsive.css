@@ -57,7 +57,8 @@
   }
 
   .trusted-circle-layout,
-  .asset-entry-grid {
+  .asset-entry-grid,
+  .account-settings-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

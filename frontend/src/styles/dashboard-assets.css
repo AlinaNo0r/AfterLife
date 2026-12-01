@@ -274,6 +274,133 @@
   color: #5f5a54;
 }
 
+.account-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dash-space-4);
+}
+
+.account-settings-card {
+  min-width: 0;
+}
+
+.account-settings-description {
+  margin: 0 0 var(--dash-space-4);
+  color: var(--dash-muted);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.account-settings-form {
+  display: grid;
+  gap: var(--dash-space-3);
+}
+
+.account-settings-form label {
+  display: grid;
+  gap: 7px;
+  color: var(--dash-text);
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.account-settings-form input {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid var(--dash-border);
+  border-radius: 12px;
+  background: var(--dash-surface);
+  color: var(--dash-text);
+  font: inherit;
+}
+
+.account-settings-form input:focus-visible {
+  border-color: var(--dash-primary-container);
+  outline: 2px solid var(--dash-primary-container);
+  outline-offset: 2px;
+}
+
+.account-settings-form input:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.account-settings-form label small {
+  color: var(--dash-muted);
+  font-size: 0.68rem;
+  font-weight: 400;
+}
+
+.account-settings-form .account-settings-test-toggle {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--dash-border);
+  border-radius: 14px;
+  background: var(--dash-surface-low);
+  cursor: pointer;
+}
+
+.account-settings-form .account-settings-test-checkbox {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--dash-primary-container);
+  cursor: pointer;
+}
+
+.account-settings-test-copy {
+  display: grid;
+  gap: 4px;
+  line-height: 1.4;
+}
+
+.account-settings-test-copy strong {
+  color: var(--dash-text);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.account-settings-form .account-settings-test-copy small {
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+.account-settings-form .account-settings-test-checkbox:focus-visible {
+  outline: 2px solid var(--dash-primary-container);
+  outline-offset: 3px;
+}
+
+.account-settings-form .feature-primary-action {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.account-settings-notice,
+.account-settings-error p {
+  margin: 0;
+  color: var(--dash-muted);
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
+.account-settings-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--dash-space-3);
+}
+
+.dashboard-shell.light-theme .account-settings-form input {
+  border-color: #9b8fab;
+  background: #fff;
+  color: #292722;
+}
+
 .legacy-access-form {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;

@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './App.css'
 import AppToastHost from './components/AppToastHost.jsx'
+import BeneficiaryAssetsPage from './components/Beneficiary/BeneficiaryAssetsPage.jsx'
 import AuthPage from './components/Auth/AuthPage.jsx'
 import EmailVerificationPage from './components/Auth/EmailVerificationPage.jsx'
 import NomineeInvitationPage from './components/Auth/NomineeInvitationPage.jsx'
@@ -29,6 +30,7 @@ function App() {
         <Route path="/witness-confirmation/:token" element={<WitnessConfirmationPage />} />
         <Route path="/set-password/:uid/:token" element={<SetNomineePasswordPage />} />
         <Route path="/beneficiary/legacy-chat" element={<RequireAuth><BeneficiaryLegacyChat /></RequireAuth>} />
+        <Route path="/beneficiary/assets" element={<RequireAuth><BeneficiaryAssetsPage /></RequireAuth>} />
         <Route path="/onboarding" element={<RequireAuth><OnboardingFlow /></RequireAuth>} />
         <Route path="/dashboard" element={<RequireAuth><DashboardPage /></RequireAuth>} />
         <Route path="/dashboard/:featureId" element={<RequireAuth><DashboardPage /></RequireAuth>} />

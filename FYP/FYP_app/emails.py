@@ -1,4 +1,37 @@
+from django.conf import settings
 from django.core.mail import send_mail
+from django.contrib.auth.tokens import PasswordResetTokenGenerator
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
+import logging
+
+logger = logging.getLogger(__name__)
+password_reset_token_generator = PasswordResetTokenGenerator()
+
+
+def send_password_reset_email(user):
+    uid = urlsafe_base64_encode(force_bytes(user.pk))
+    token = password_reset_token_generator.make_token(user)
+    reset_link = (
+        f"{settings.FRONTEND_URL.rstrip('/')}/set-password/{uid}/{token}/"
+    )
+    try:
+        send_mail(
+            subject='AfterLife - Reset your password',
+            message=(
+                f"Hello {user.get_full_name() or user.email},\n\n"
+                "Use the link below to set a new password for your AfterLife account. "
+                "If you did not request this, you can ignore this email.\n\n"
+                f"{reset_link}\n"
+            ),
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[user.email],
+            fail_silently=False,
+        )
+        return True
+    except Exception:
+        logger.exception("Could not send password reset email for user id %s", user.id)
+        return False
 from django.conf import settings
 from django.core.signing import TimestampSigner
 import logging
@@ -81,15 +114,22 @@ def send_nominee_invitation_email(role, owner_name):
 # 2. ESCALATION & DECISION TRIGGERS (KILLSWITCH)
 # ──────────────────────────────────────────────
 
-def send_legacy_warning_email(user_email, username, total_days_missed):
+def send_legacy_warning_email(
+    user_email,
+    username,
+    total_days_missed,
+    missed_unit='days',
+    warning_period='7 days',
+):
     """Fires warning alert notice to the owner when inactivity threshold breaks."""
     subject = "⚠️ URGENT: Inactivity Detected on Your Afterlife Account"
     message = (
         f"Hello {username},\n\n"
-        f"Our system has detected that you have not checked in for {total_days_missed} days.\n"
+        f"Our system has detected that you have not checked in for {total_days_missed} {missed_unit}.\n"
         f"Your account status has been changed to WARNING.\n\n"
-        f"Please log into the app or tap the 'Stay Alive' button within the next 7 days.\n"
-        f"If you do not check in, your digital legacy execution will begin automatically.\n\n"
+        f"Please log into the app or tap the 'Stay Alive' button within the next {warning_period}.\n"
+        "After this warning period, accepted witnesses will be asked to verify your status. "
+        "Inactivity alone never releases your items; the required witness confirmations are still needed.\n\n"
         f"Regards,\nDigital Vault Security Team"
     )
     try:

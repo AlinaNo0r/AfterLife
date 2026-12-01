@@ -62,6 +62,10 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 
+# User-uploaded vault and Legacy AI content must remain local.
+FYP/vault_files/vault_files/
+FYP/vault_files/legacy_ai_sources/
+
 # Flask stuff:
 instance/
 .webassets-cache

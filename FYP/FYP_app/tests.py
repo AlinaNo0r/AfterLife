@@ -1,10 +1,13 @@
 from django.core import mail
+from django.utils import timezone
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
+from datetime import timedelta
 import re
 import tempfile
 import uuid
 from types import SimpleNamespace
+from urllib.parse import urlparse
 from unittest.mock import patch
 from django.core.files.uploadedfile import SimpleUploadedFile
 
@@ -115,6 +118,153 @@ class RegistrationVerificationTests(TestCase):
 		self.assertEqual(profile.timeout_days, 30)
 		self.assertTrue(profile.onboarding_completed)
 
+	def test_profile_settings_can_read_and_update_timeout_days(self):
+		user = User.objects.create_user(
+			username='settings-owner@example.com',
+			email='settings-owner@example.com',
+			password='StrongPass1!',
+		)
+		profile = UserProfile.objects.create(user=user, timeout_days=14)
+		self.client.force_authenticate(user=user)
+
+		get_response = self.client.get('/api/user/settings/')
+		self.assertEqual(get_response.status_code, 200)
+		self.assertEqual(get_response.data['timeout_days'], 14)
+
+		patch_response = self.client.patch('/api/user/settings/', {
+			'timeout_days': 30,
+		}, format='json')
+		self.assertEqual(patch_response.status_code, 200)
+		profile.refresh_from_db()
+		self.assertEqual(profile.timeout_days, 30)
+
+	def test_profile_settings_reject_invalid_timeout_and_frozen_status(self):
+		user = User.objects.create_user(
+			username='frozen-settings-owner@example.com',
+			email='frozen-settings-owner@example.com',
+			password='StrongPass1!',
+		)
+		profile = UserProfile.objects.create(user=user, status='warning')
+		self.client.force_authenticate(user=user)
+
+		frozen_response = self.client.patch('/api/user/settings/', {
+			'timeout_days': 30,
+		}, format='json')
+		self.assertEqual(frozen_response.status_code, 409)
+
+		profile.status = 'active'
+		profile.save(update_fields=['status'])
+		invalid_response = self.client.patch('/api/user/settings/', {
+			'timeout_days': 0,
+		}, format='json')
+		self.assertEqual(invalid_response.status_code, 400)
+		profile.refresh_from_db()
+		self.assertEqual(profile.timeout_days, 7)
+
+	def test_ten_second_timer_is_local_test_only_and_can_be_disabled(self):
+		user = User.objects.create_user(
+			username='test-timer-owner@example.com',
+			email='test-timer-owner@example.com',
+			password='StrongPass1!',
+		)
+		profile = UserProfile.objects.create(user=user, timeout_days=14)
+		self.client.force_authenticate(user=user)
+
+		with override_settings(TEST_RELEASE_TIMER_ENABLED=True):
+			enabled = self.client.get('/api/user/settings/')
+			self.assertTrue(enabled.data['test_release_timer_enabled'])
+			test_timer = self.client.patch('/api/user/settings/', {
+				'timeout_seconds': 10,
+			}, format='json')
+			self.assertEqual(test_timer.status_code, 200)
+			self.assertEqual(test_timer.data['timeout_seconds'], 10)
+
+			normal_timer = self.client.patch('/api/user/settings/', {
+				'timeout_days': 21,
+			}, format='json')
+			self.assertEqual(normal_timer.status_code, 200)
+			profile.refresh_from_db()
+			self.assertEqual(profile.timeout_days, 21)
+			self.assertIsNone(profile.timeout_seconds)
+
+		with override_settings(TEST_RELEASE_TIMER_ENABLED=False):
+			disabled = self.client.get('/api/user/settings/')
+			self.assertFalse(disabled.data['test_release_timer_enabled'])
+			rejected = self.client.patch('/api/user/settings/', {
+				'timeout_seconds': 10,
+			}, format='json')
+			self.assertEqual(rejected.status_code, 400)
+
+	def test_authenticated_user_can_change_password(self):
+		user = User.objects.create_user(
+			username='password-owner@example.com',
+			email='password-owner@example.com',
+			password='StrongPass1!',
+		)
+		self.client.force_authenticate(user=user)
+
+		response = self.client.put('/api/user/change-password/', {
+			'old_password': 'StrongPass1!',
+			'new_password': 'BetterSecurePass42!',
+			'confirm_password': 'BetterSecurePass42!',
+		}, format='json')
+
+		self.assertEqual(response.status_code, 200)
+		user.refresh_from_db()
+		self.assertTrue(user.check_password('BetterSecurePass42!'))
+
+	def test_password_change_rejects_incorrect_current_password(self):
+		user = User.objects.create_user(
+			username='wrong-password-owner@example.com',
+			email='wrong-password-owner@example.com',
+			password='StrongPass1!',
+		)
+		self.client.force_authenticate(user=user)
+
+		response = self.client.put('/api/user/change-password/', {
+			'old_password': 'incorrect',
+			'new_password': 'BetterSecurePass42!',
+			'confirm_password': 'BetterSecurePass42!',
+		}, format='json')
+
+		self.assertEqual(response.status_code, 400)
+		user.refresh_from_db()
+		self.assertTrue(user.check_password('StrongPass1!'))
+
+	def test_password_reset_request_sends_link_without_exposing_account_existence(self):
+		user = User.objects.create_user(
+			username='reset-owner@example.com',
+			email='reset-owner@example.com',
+			password='StrongPass1!',
+		)
+
+		response = self.client.post('/api/password-reset/', {
+			'email': user.email,
+		}, format='json')
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(len(mail.outbox), 1)
+		self.assertIn('/set-password/', mail.outbox[0].body)
+		reset_link = re.search(r'https?://\S+', mail.outbox[0].body).group()
+		reset_path = urlparse(reset_link).path.replace(
+			'/set-password/',
+			'/api/set-password/',
+			1,
+		)
+		reset_response = self.client.post(reset_path, {
+			'password': 'ResetPassword42!',
+			'confirm_password': 'ResetPassword42!',
+		}, format='json')
+		self.assertEqual(reset_response.status_code, 200)
+		user.refresh_from_db()
+		self.assertTrue(user.check_password('ResetPassword42!'))
+
+		unknown_response = self.client.post('/api/password-reset/', {
+			'email': 'not-registered@example.com',
+		}, format='json')
+		self.assertEqual(unknown_response.status_code, 200)
+		self.assertEqual(unknown_response.data['message'], response.data['message'])
+		self.assertEqual(len(mail.outbox), 1)
+
 	def test_login_returns_jwt_tokens_for_active_user(self):
 		user = User.objects.create_user(
 			username='active@example.com',
@@ -134,6 +284,126 @@ class RegistrationVerificationTests(TestCase):
 		self.assertIn('access', response.data)
 		self.assertIn('refresh', response.data)
 		self.assertFalse(response.data.get('onboarding_completed', True))
+
+	def test_login_marks_only_accepted_beneficiaries_for_beneficiary_ui(self):
+		user = User.objects.create_user(
+			username='beneficiary-login@example.com',
+			email='beneficiary-login@example.com',
+			password='StrongPass1!',
+		)
+		owner = User.objects.create_user(
+			username='inviting-owner@example.com',
+			email='inviting-owner@example.com',
+			password='StrongPass1!',
+		)
+		nominee = Nominee.objects.create(
+			user=owner,
+			nominee_name='Beneficiary Login',
+			nominee_email=user.email,
+			login_account=user,
+			relationship='friend',
+		)
+		NomineeRole.objects.create(
+			nominee=nominee,
+			role='beneficiary',
+			consent_status='pending',
+		)
+
+		pending_response = self.client.post('/api/login/', {
+			'email': user.email,
+			'password': 'StrongPass1!',
+		}, format='json')
+		self.assertEqual(pending_response.status_code, 200)
+		self.assertFalse(pending_response.data['is_beneficiary_account'])
+
+		nominee.roles.update(consent_status='accepted')
+		accepted_response = self.client.post('/api/login/', {
+			'email': user.email,
+			'password': 'StrongPass1!',
+		}, format='json')
+		self.assertEqual(accepted_response.status_code, 200)
+		self.assertTrue(accepted_response.data['is_beneficiary_account'])
+
+
+@override_settings(
+	TEST_RELEASE_TIMER_ENABLED=True,
+	EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+)
+class AcceleratedReleaseTimerTests(TestCase):
+	def setUp(self):
+		self.media_dir = tempfile.TemporaryDirectory()
+		media_override = override_settings(MEDIA_ROOT=self.media_dir.name)
+		media_override.enable()
+		self.addCleanup(media_override.disable)
+		self.addCleanup(self.media_dir.cleanup)
+
+		self.owner = User.objects.create_user(
+			username='timer-owner@example.com',
+			email='timer-owner@example.com',
+			password='StrongPass1!',
+		)
+		self.profile = UserProfile.objects.create(
+			user=self.owner,
+			last_seen=timezone.now() - timedelta(seconds=11),
+			timeout_seconds=10,
+		)
+		nominee = Nominee.objects.create(
+			user=self.owner,
+			nominee_name='Timer Beneficiary',
+			nominee_email='timer-beneficiary@example.com',
+		)
+		NomineeRole.objects.create(
+			nominee=nominee,
+			role='beneficiary',
+			consent_status='accepted',
+		)
+		self.item = VaultItem.objects.create(
+			user=self.owner,
+			title='Locked test file',
+			file=SimpleUploadedFile('timer-test.txt', b'not released'),
+			recipient=nominee,
+			release_type='killswitch',
+		)
+
+	def test_test_timer_starts_warning_and_never_releases_without_witness_votes(self):
+		from killswitch.tasks import check_all_heartbeats
+
+		with patch('killswitch.tasks.send_legacy_warning_email'):
+			with self.captureOnCommitCallbacks(execute=True):
+				check_all_heartbeats()
+
+		self.profile.refresh_from_db()
+		self.item.refresh_from_db()
+		self.assertEqual(self.profile.status, 'warning')
+		self.assertFalse(self.item.is_sent)
+
+		self.profile.warning_start = timezone.now() - timedelta(seconds=11)
+		self.profile.save(update_fields=['warning_start'])
+		with patch('killswitch.tasks.send_witness_verification_requests') as request_witnesses:
+			with self.captureOnCommitCallbacks(execute=True):
+				check_all_heartbeats()
+
+		request_witnesses.assert_called_once()
+		self.profile.refresh_from_db()
+		self.item.refresh_from_db()
+		self.assertEqual(self.profile.status, 'warning')
+		self.assertFalse(self.item.is_sent)
+
+	@override_settings(TEST_RELEASE_TIMER_ENABLED=False)
+	def test_standard_warning_snapshots_at_least_two_witnesses(self):
+		self.profile.last_seen = timezone.now() - timedelta(days=8)
+		self.profile.witness_quorum = 1
+		self.profile.save(update_fields=['last_seen', 'witness_quorum'])
+
+		from killswitch.tasks import check_all_heartbeats
+
+		with patch('killswitch.tasks.send_legacy_warning_email'):
+			with self.captureOnCommitCallbacks(execute=True):
+				check_all_heartbeats()
+
+		self.profile.refresh_from_db()
+		self.assertEqual(self.profile.status, 'warning')
+		self.assertEqual(self.profile.release_quorum_snapshot, 2)
 
 
 @override_settings(
@@ -481,6 +751,7 @@ class TrustedCircleTests(TestCase):
 		role.refresh_from_db()
 		self.assertIsNotNone(role.invitation_sent_at)
 
+	@override_settings(TEST_RELEASE_TIMER_ENABLED=False)
 	def test_trusted_circle_settings_require_two_witnesses_and_freeze_during_warning(self):
 		response = self.client.patch(
 			'/api/trusted-circle/settings/',
@@ -508,6 +779,27 @@ class TrustedCircleTests(TestCase):
 			format='json',
 		)
 		self.assertEqual(response.status_code, 400)
+
+	@override_settings(TEST_RELEASE_TIMER_ENABLED=True)
+	def test_single_witness_quorum_requires_the_local_test_timer(self):
+		response = self.client.patch(
+			'/api/trusted-circle/settings/',
+			{'witness_quorum': 1},
+			format='json',
+		)
+		self.assertEqual(response.status_code, 400)
+
+		profile = self.owner.profile
+		profile.timeout_seconds = 10
+		profile.save(update_fields=['timeout_seconds'])
+		response = self.client.patch(
+			'/api/trusted-circle/settings/',
+			{'witness_quorum': 1},
+			format='json',
+		)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data['witness_quorum'], 1)
+		self.assertTrue(response.data['single_witness_test_enabled'])
 
 
 @override_settings(
@@ -588,6 +880,83 @@ class WitnessQuorumTests(TestCase):
 		self.assertEqual(status_code, 404)
 		self.assertEqual(data['error'], 'This witness link is invalid or expired.')
 		self.profile.refresh_from_db()
+		self.assertEqual(self.profile.status, 'warning')
+
+	@override_settings(TEST_RELEASE_TIMER_ENABLED=True)
+	def test_one_accepted_witness_releases_assigned_assets_in_local_test_mode(self):
+		self.profile.timeout_seconds = 10
+		self.profile.witness_quorum = 1
+		self.profile.release_quorum_snapshot = 1
+		self.profile.save(update_fields=[
+			'timeout_seconds',
+			'witness_quorum',
+			'release_quorum_snapshot',
+		])
+
+		beneficiary = Nominee.objects.create(
+			user=self.user,
+			nominee_name='Test Beneficiary',
+			nominee_email='test-beneficiary@example.com',
+			relationship='friend',
+		)
+		NomineeRole.objects.create(
+			nominee=beneficiary,
+			role='beneficiary',
+			consent_status='accepted',
+		)
+		credential = Credentials.objects.create(
+			user=self.user,
+			platform='Test platform',
+			platform_url='https://test.example.com',
+			username_on_platform='test-user',
+			email_on_platform='test@example.com',
+			password='secret',
+			assigned_nominee=beneficiary,
+		)
+		witness = self._witness_role('single')
+		media_dir = tempfile.TemporaryDirectory()
+		self.addCleanup(media_dir.cleanup)
+
+		with override_settings(MEDIA_ROOT=media_dir.name):
+			vault_item = VaultItem.objects.create(
+				user=self.user,
+				title='Test release file',
+				file=SimpleUploadedFile('test-release.txt', b'test data'),
+				recipient=beneficiary,
+				release_type='killswitch',
+			)
+
+			from killswitch.legacy_release import record_witness_vote
+
+			result, status_code = record_witness_vote(witness.vote_token, 'death')
+			vault_item.refresh_from_db()
+
+		self.assertEqual(status_code, 200)
+		self.assertEqual(result['status'], 'released')
+		self.assertEqual(result['required_witnesses'], 1)
+		credential.refresh_from_db()
+		self.assertEqual(credential.status, 'released')
+		self.assertTrue(vault_item.is_sent)
+
+	@override_settings(TEST_RELEASE_TIMER_ENABLED=False)
+	def test_local_single_witness_snapshot_cannot_release_outside_test_mode(self):
+		self.profile.timeout_seconds = 10
+		self.profile.witness_quorum = 1
+		self.profile.release_quorum_snapshot = 1
+		self.profile.save(update_fields=[
+			'timeout_seconds',
+			'witness_quorum',
+			'release_quorum_snapshot',
+		])
+		witness = self._witness_role('local-only')
+
+		from killswitch.legacy_release import record_witness_vote
+
+		result, status_code = record_witness_vote(witness.vote_token, 'death')
+		self.profile.refresh_from_db()
+		self.assertEqual(status_code, 200)
+		self.assertEqual(result['status'], 'warning')
+		self.assertEqual(result['required_witnesses'], 2)
 		self.assertEqual(self.profile.status, 'warning')
 
 	def test_death_quorum_releases_only_assets_assigned_to_accepted_beneficiaries(self):
@@ -703,6 +1072,9 @@ class WitnessQuorumTests(TestCase):
 			self.assertFalse(recurring_item.is_sent)
 
 
+@override_settings(
+	FIELD_ENCRYPTION_KEY='MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=',
+)
 class ReleasedCapsuleAccessTests(TestCase):
 	def setUp(self):
 		self.media_dir = tempfile.TemporaryDirectory()
@@ -763,6 +1135,43 @@ class ReleasedCapsuleAccessTests(TestCase):
 
 		response = self.client.get('/media/vault_files/letter.pdf')
 		self.assertEqual(response.status_code, 404)
+
+	def test_beneficiary_receives_only_released_assigned_credentials(self):
+		released = Credentials.objects.create(
+			user=self.owner,
+			status='released',
+			platform='Email',
+			platform_url='https://mail.example.com',
+			username_on_platform='beneficiary-user',
+			email_on_platform='beneficiary@example.com',
+			password='released-secret',
+			assigned_nominee=self.nominee,
+		)
+		locked = Credentials.objects.create(
+			user=self.owner,
+			status='locked',
+			platform='Cloud Storage',
+			platform_url='https://cloud.example.com',
+			username_on_platform='private-user',
+			email_on_platform='private@example.com',
+			password='still-locked-secret',
+			assigned_nominee=self.nominee,
+		)
+		self.client.force_authenticate(user=self.beneficiary)
+
+		response = self.client.get('/my-assets/')
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(len(response.data['credentials']), 1)
+		self.assertEqual(response.data['credentials'][0]['id'], released.id)
+		self.assertEqual(response.data['credentials'][0]['password'], 'released-secret')
+		self.assertNotIn(locked.id, [
+			item['id'] for item in response.data['credentials']
+		])
+
+		self.client.force_authenticate(user=self.owner)
+		unauthorized_response = self.client.get('/my-assets/')
+		self.assertEqual(unauthorized_response.status_code, 404)
 
 	def test_owner_can_download_their_private_capsule_only_before_release(self):
 		profile = self.owner.profile

@@ -6,8 +6,10 @@ import {
   FileText,
   KeyRound,
   MessageCircleHeart,
+  Settings,
   UsersRound,
 } from 'lucide-react';
+import AccountSettings from './AccountSettings.jsx'
 import { CredentialsManager, MemoryCapsuleManager } from './AssetManagers.jsx'
 import LegacyAIWorkspace from './LegacyAIWorkspace.jsx'
 import TrustedCircleManager from './TrustedCircleManager.jsx'
@@ -36,10 +38,10 @@ const FEATURES = {
   },
   'legacy-ai': {
     icon: MessageCircleHeart,
-    eyebrow: 'A VOICE SHAPED BY YOU',
+    eyebrow: 'MEMORIES, KEPT WITH CARE',
     title: 'Legacy AI',
     description:
-      'Learn about the planned conversational companion, shaped by its owner’s personality and memories.',
+      'Choose memories for each beneficiary, set the tone, and preview responses before access is shared.',
   },
   'activity-monitor': {
     icon: Activity,
@@ -54,6 +56,13 @@ const FEATURES = {
     title: 'Release Plan',
     description:
       'Review the release timing and current status of the vault items you have saved.',
+  },
+  'account-settings': {
+    icon: Settings,
+    eyebrow: 'YOUR ACCOUNT',
+    title: 'Account settings',
+    description:
+      'Manage your inactivity safeguard and update the password you use to sign in.',
   },
 };
 
@@ -236,6 +245,8 @@ export default function DashboardFeatureView({
   credentials,
   items,
   trustedCircleSettings,
+  accountSettings,
+  accountSettingsError,
   legacyAIAccess,
   isLightTheme,
   onCreateNominee,
@@ -243,6 +254,9 @@ export default function DashboardFeatureView({
   onDeleteNominee,
   onResendInvitation,
   onSaveRequiredPeopleCount,
+  onReloadAccountSettings,
+  onSaveTimeoutDays,
+  onChangePassword,
   onCreateCredential,
   onAssignCredential,
   onUpdateCredential,
@@ -356,6 +370,15 @@ export default function DashboardFeatureView({
         />
       )}
       {featureId === 'release-plan' && <ReleasePlanDetails items={items} />}
+      {featureId === 'account-settings' && (
+        <AccountSettings
+          settings={accountSettings}
+          settingsError={accountSettingsError}
+          onLoad={onReloadAccountSettings}
+          onSaveTimeout={onSaveTimeoutDays}
+          onChangePassword={onChangePassword}
+        />
+      )}
     </section>
   );
 }

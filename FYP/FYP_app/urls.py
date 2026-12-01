@@ -32,9 +32,12 @@ urlpatterns = [
     
     # User
     path('api/user/', views.UserDetailView.as_view(), name='user-detail'),
+    path('api/user/settings/', views.UserProfileSettingsView.as_view(), name='user-profile-settings'),
     path('api/user/edit/', views.edit_user, name='edit-user'),
     path('api/user/delete/', views.delete_user, name='delete-user'),
-    path('api/user/change-password/', views.ChangePasswordView.as_view, name='change-password'),
+    path('api/user/change-password/', views.ChangePasswordView.as_view(), name='change-password'),
+    path('api/password-reset/', views.PasswordResetRequestView.as_view(), name='password-reset-request'),
+    path('api/set-password/<uidb64>/<token>/', set_password_view, name='set-password-api'),
     
     # Credentials
     path('api/credentials/', views.CredentialsListView.as_view(), name='credentials'),

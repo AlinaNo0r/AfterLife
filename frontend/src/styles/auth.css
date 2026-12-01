@@ -371,6 +371,36 @@
   cursor: pointer;
 }
 
+.forgot-password-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.forgot-password-panel .auth-eyebrow {
+  margin: 0;
+  color: var(--lavender);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.forgot-password-panel h1 {
+  margin: 0;
+  color: var(--on-surface);
+  font-size: 1.65rem;
+}
+
+.forgot-password-panel > p:not(.auth-eyebrow) {
+  margin: 0;
+  color: var(--on-surface-muted);
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.forgot-password-panel .text-button {
+  justify-self: start;
+}
+
 .text-link {
   margin-left: 6px;
   font-weight: 700;

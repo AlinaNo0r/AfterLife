@@ -1,8 +1,10 @@
 import logging
 import os
 import uuid
+from datetime import timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -32,12 +34,23 @@ def check_all_heartbeats():
 
             if profile.status == 'active':
                 inactive_days = (now - profile.last_seen).days
-                if inactive_days < profile.timeout_days:
+                uses_test_timer = (
+                    settings.TEST_RELEASE_TIMER_ENABLED
+                    and profile.timeout_seconds == 10
+                )
+                if uses_test_timer:
+                    if (now - profile.last_seen).total_seconds() < profile.timeout_seconds:
+                        continue
+                elif inactive_days < profile.timeout_days:
                     continue
 
                 profile.status = 'warning'
                 profile.warning_start = now
-                profile.release_quorum_snapshot = profile.witness_quorum
+                profile.release_quorum_snapshot = (
+                    profile.witness_quorum
+                    if uses_test_timer
+                    else max(profile.witness_quorum, 2)
+                )
                 profile.save(update_fields=[
                     'status',
                     'warning_start',
@@ -56,13 +69,22 @@ def check_all_heartbeats():
                     role.vote_token = uuid.uuid4()
                     role.save(update_fields=['vote_token'])
 
+                missed_time = (
+                    profile.timeout_seconds
+                    if uses_test_timer
+                    else inactive_days
+                )
+                missed_unit = 'seconds' if uses_test_timer else 'days'
+                warning_period = '10 seconds' if uses_test_timer else '7 days'
                 transaction.on_commit(
                     lambda email=profile.user.email, name=(
                         profile.user.get_full_name() or profile.user.username
-                    ), days=inactive_days: send_legacy_warning_email(
+                    ), elapsed=missed_time, unit=missed_unit, period=warning_period: send_legacy_warning_email(
                         email,
                         name,
-                        days,
+                        elapsed,
+                        missed_unit=unit,
+                        warning_period=period,
                     )
                 )
                 logger.warning(
@@ -79,7 +101,12 @@ def check_all_heartbeats():
                 )
                 continue
 
-            if (now - profile.warning_start).days >= 7:
+            warning_delay = (
+                timedelta(seconds=10)
+                if settings.TEST_RELEASE_TIMER_ENABLED and profile.timeout_seconds is not None
+                else timedelta(days=7)
+            )
+            if now - profile.warning_start >= warning_delay:
                 transaction.on_commit(
                     lambda current_profile=profile: send_witness_verification_requests(
                         current_profile
@@ -94,13 +121,22 @@ def start_scheduler():
     if os.environ.get('RUN_MAIN') != 'true':
         return
 
-    scheduler.add_job(
-        check_all_heartbeats,
-        trigger='interval',
-        days=1,
-        id='daily_heartbeat_check',
-        replace_existing=True,
-    )
+    if settings.TEST_RELEASE_TIMER_ENABLED:
+        scheduler.add_job(
+            check_all_heartbeats,
+            trigger='interval',
+            seconds=1,
+            id='daily_heartbeat_check',
+            replace_existing=True,
+        )
+    else:
+        scheduler.add_job(
+            check_all_heartbeats,
+            trigger='interval',
+            days=1,
+            id='daily_heartbeat_check',
+            replace_existing=True,
+        )
     scheduler.add_job(
         check_scheduled_releases,
         trigger='interval',

@@ -2,6 +2,7 @@ import re
 import uuid
 
 from rest_framework import serializers
+from django.conf import settings
 from django.contrib.auth import password_validation
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -198,6 +199,20 @@ class NomineeSerializer(serializers.ModelSerializer):
 
 
 
+class ReleasedCredentialSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Credentials
+        fields = [
+            'id',
+            'platform',
+            'platform_url',
+            'username_on_platform',
+            'email_on_platform',
+            'password',
+        ]
+        read_only_fields = fields
+
+
 class NomineeRoleSerializer(serializers.ModelSerializer):
     nominee_name = serializers.CharField(source='nominee.nominee_name', read_only=True)
 
@@ -284,14 +299,38 @@ class CredentialsSerializer(serializers.ModelSerializer):
 
 class UserSerializer(serializers.ModelSerializer):
     onboarding_completed = serializers.SerializerMethodField()
+    is_nominee_account = serializers.SerializerMethodField()
+    is_beneficiary_account = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'first_name', 'last_name', 'email', 'dob', 'gender', 'phone', 'onboarding_completed']
+        fields = [
+            'id',
+            'username',
+            'first_name',
+            'last_name',
+            'email',
+            'dob',
+            'gender',
+            'phone',
+            'onboarding_completed',
+            'is_nominee_account',
+            'is_beneficiary_account',
+        ]
 
     def get_onboarding_completed(self, user):
         profile = getattr(user, 'profile', None)
         return profile.onboarding_completed if profile else False
+
+    def get_is_nominee_account(self, user):
+        return Nominee.objects.filter(login_account=user).exists()
+
+    def get_is_beneficiary_account(self, user):
+        return Nominee.objects.filter(
+            login_account=user,
+            roles__role='beneficiary',
+            roles__consent_status='accepted',
+        ).exists()
 
 
 class RegisterSerializer(serializers.Serializer):
@@ -352,18 +391,44 @@ class OnboardingSerializer(serializers.Serializer):
     onboarding_completed = serializers.BooleanField(default=True)
 
 
+class UserProfileSettingsSerializer(serializers.Serializer):
+    timeout_days = serializers.IntegerField(min_value=1, max_value=365, required=False)
+    timeout_seconds = serializers.IntegerField(required=False)
+
+    def validate(self, attrs):
+        has_days = 'timeout_days' in attrs
+        has_seconds = 'timeout_seconds' in attrs
+        if has_days == has_seconds:
+            raise serializers.ValidationError(
+                'Choose either an inactivity period in days or the test timer.'
+            )
+        if has_seconds and (
+            not settings.TEST_RELEASE_TIMER_ENABLED
+            or attrs['timeout_seconds'] != 10
+        ):
+            raise serializers.ValidationError({
+                'timeout_seconds': 'The 10-second test timer is available only in local development test mode.'
+            })
+        return attrs
+
+
 class TrustedCircleSettingsSerializer(serializers.ModelSerializer):
+    witness_quorum = serializers.IntegerField(min_value=1, max_value=20)
+
     class Meta:
         model = UserProfile
         fields = ['witness_quorum']
-        extra_kwargs = {
-            'witness_quorum': {
-                'min_value': 2,
-                'max_value': 20,
-            }
-        }
 
     def validate_witness_quorum(self, value):
+        test_timer_enabled = (
+            settings.TEST_RELEASE_TIMER_ENABLED
+            and self.instance
+            and self.instance.timeout_seconds == 10
+        )
+        if value < 2 and not test_timer_enabled:
+            raise serializers.ValidationError(
+                'At least two witnesses are required outside local 10-second test mode.'
+            )
         if self.instance and self.instance.status != 'active':
             raise serializers.ValidationError(
                 'The witness quorum is frozen while release verification is active.'
@@ -391,6 +456,10 @@ class ChangePasswordSerializer(serializers.Serializer):
         except ValidationError as e:
             raise serializers.ValidationError({"new_password": list(e.messages)})
         return data
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    email = serializers.EmailField()
 
 
 class LoginSerializer(serializers.Serializer):

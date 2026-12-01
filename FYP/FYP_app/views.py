@@ -1,4 +1,5 @@
 from django.http import FileResponse
+from django.conf import settings
 from django.shortcuts import render
 from django.contrib.auth import authenticate, login
 from django.utils import timezone
@@ -50,8 +51,11 @@ from .serializers import (
     TrustedCircleSettingsSerializer,
     VaultItemSerializer,
     SetPasswordSerializer,
+    UserProfileSettingsSerializer,
+    ReleasedCredentialSerializer,
+    PasswordResetRequestSerializer,
 )
-from .emails import send_otp_email
+from .emails import send_otp_email, send_password_reset_email
 from .services import send_pending_role_invitations
 
 nominee_signer = TimestampSigner()
@@ -148,12 +152,18 @@ class LoginView(APIView):
         refresh = RefreshToken.for_user(user)
         profile = getattr(user, 'profile', None)
         is_nominee_account = Nominee.objects.filter(login_account=user).exists()
+        is_beneficiary_account = Nominee.objects.filter(
+            login_account=user,
+            roles__role='beneficiary',
+            roles__consent_status='accepted',
+        ).exists()
 
         return Response({
             'access': str(refresh.access_token),
             'refresh': str(refresh),
             'onboarding_completed': getattr(profile, 'onboarding_completed', False),
             'is_nominee_account': is_nominee_account,
+            'is_beneficiary_account': is_beneficiary_account,
             'user': {
                 'id': user.id,
                 'email': user.email,
@@ -353,6 +363,60 @@ class UserDetailView(generics.RetrieveAPIView):
         return self.request.user
 
 
+class UserProfileSettingsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        return Response({
+            'timeout_days': profile.timeout_days,
+            'timeout_seconds': (
+                profile.timeout_seconds
+                if settings.TEST_RELEASE_TIMER_ENABLED
+                else None
+            ),
+            'test_release_timer_enabled': settings.TEST_RELEASE_TIMER_ENABLED,
+            'status': profile.status,
+        })
+
+    def patch(self, request):
+        serializer = UserProfileSettingsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        with transaction.atomic():
+            profile, _ = UserProfile.objects.select_for_update().get_or_create(
+                user=request.user,
+            )
+            if profile.status != 'active':
+                return Response(
+                    {'error': 'Inactivity settings cannot be changed while release verification is active or complete.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            if 'timeout_seconds' in serializer.validated_data:
+                profile.timeout_seconds = serializer.validated_data['timeout_seconds']
+                update_fields = ['timeout_seconds']
+            else:
+                profile.timeout_days = serializer.validated_data['timeout_days']
+                profile.timeout_seconds = None
+                update_fields = ['timeout_days', 'timeout_seconds']
+            profile.last_seen = timezone.now()
+            update_fields.append('last_seen')
+            profile.save(update_fields=update_fields)
+
+        return Response({
+            'message': 'Inactivity settings updated.',
+            'timeout_days': profile.timeout_days,
+            'timeout_seconds': (
+                profile.timeout_seconds
+                if settings.TEST_RELEASE_TIMER_ENABLED
+                else None
+            ),
+            'test_release_timer_enabled': settings.TEST_RELEASE_TIMER_ENABLED,
+            'status': profile.status,
+        })
+
+
 @api_view(['PATCH'])
 @permission_classes([IsAuthenticated])
 def complete_onboarding(request):
@@ -425,11 +489,9 @@ class ChangePasswordView(APIView):
     def put(self, request):
         serializer = ChangePasswordSerializer(
             data=request.data,
-            context={"request": request}
+            context={"user": request.user}
         )
-
-        if not serializer.is_valid():
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        serializer.is_valid(raise_exception=True)
 
         user = request.user
         user.set_password(serializer.validated_data["new_password"])
@@ -442,6 +504,24 @@ class ChangePasswordView(APIView):
             {"message": "Password updated successfully. Please login again."},
             status=status.HTTP_200_OK
         )
+
+
+class PasswordResetRequestView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = User.objects.filter(
+            email__iexact=serializer.validated_data['email'],
+            is_active=True,
+        ).first()
+        if user:
+            send_password_reset_email(user)
+
+        return Response({
+            'message': 'If an active account matches that email, a password reset link has been sent.',
+        })
 
 
 @extend_schema(tags=["User"])
@@ -718,12 +798,20 @@ class TrustedCircleSettingsView(APIView):
             role='witness',
             consent_status='accepted',
         ).values('nominee_id').distinct().count()
+        single_witness_test_enabled = (
+            settings.TEST_RELEASE_TIMER_ENABLED
+            and profile.timeout_seconds == 10
+        )
+        witness_quorum = profile.witness_quorum
+        if not single_witness_test_enabled:
+            witness_quorum = max(witness_quorum, 2)
         return {
-            'witness_quorum': profile.witness_quorum,
+            'witness_quorum': witness_quorum,
             'accepted_witnesses': accepted_witnesses,
-            'ready': accepted_witnesses >= profile.witness_quorum,
+            'ready': accepted_witnesses >= witness_quorum,
             'quorum_frozen': profile.status != 'active',
             'status': profile.status,
+            'single_witness_test_enabled': single_witness_test_enabled,
         }
 
     def get(self, request):
@@ -851,7 +939,7 @@ class MyReleasedAssetsView(APIView):
 
         return Response({
             "vault_items": VaultItemSerializer(vault_items, many=True).data,
-            "credentials": CredentialsSerializer(credentials, many=True).data,
+            "credentials": ReleasedCredentialSerializer(credentials, many=True).data,
         })
 
 

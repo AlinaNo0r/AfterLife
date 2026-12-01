@@ -68,6 +68,22 @@ export function completeOnboarding(onboardingData) {
   return sendApiRequest('/api/onboarding/complete/', onboardingData, { authenticated: true, method: 'PATCH' })
 }
 
+export function getUserProfileSettings() {
+  return sendApiRequest('/api/user/settings/', undefined, { authenticated: true, method: 'GET' })
+}
+
+export function updateUserProfileSettings(settings) {
+  return sendApiRequest('/api/user/settings/', settings, { authenticated: true, method: 'PATCH' })
+}
+
+export function changeUserPassword(passwordData) {
+  return sendApiRequest('/api/user/change-password/', passwordData, { authenticated: true, method: 'PUT' })
+}
+
+export function requestPasswordReset(email) {
+  return sendApiRequest('/api/password-reset/', { email })
+}
+
 export function createNominee(nomineeData) {
   return sendApiRequest('/nominees/', nomineeData, { authenticated: true })
 }
@@ -98,7 +114,38 @@ export function submitWitnessVote(token, decision) {
 }
 
 export function setNomineePassword(uid, token, passwordData) {
-  return sendApiRequest(`/set-password/${encodeURIComponent(uid)}/${encodeURIComponent(token)}/`, passwordData)
+  return sendApiRequest(`/api/set-password/${encodeURIComponent(uid)}/${encodeURIComponent(token)}/`, passwordData)
+}
+
+export function getMyReleasedAssets() {
+  return sendApiRequest('/my-assets/', undefined, { authenticated: true, method: 'GET' })
+}
+
+export async function downloadReleasedVaultItem(id) {
+  const accessToken = localStorage.getItem('accessToken')
+  let response
+
+  try {
+    response = await fetch(`/my-assets/capsules/${id}/file/`, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    })
+  } catch {
+    throw new Error("Can't reach the AfterLife server. Check your connection and try again.")
+  }
+
+  if (!response.ok) {
+    let data = {}
+    try {
+      data = await response.json()
+    } catch {
+      // The server may return a non-JSON error page.
+    }
+    throw new Error(data?.error || 'This released file could not be downloaded.')
+  }
+
+  const contentDisposition = response.headers.get('Content-Disposition') || ''
+  const filename = contentDisposition.match(/filename="?([^";]+)"?/i)?.[1] || `vault-item-${id}`
+  return { blob: await response.blob(), filename }
 }
 
 export function createVaultItem(itemData) {

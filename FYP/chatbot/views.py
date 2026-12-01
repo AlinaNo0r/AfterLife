@@ -23,7 +23,9 @@ from .services import (
     crisis_response_for,
     embed_texts,
     extract_upload_text,
+    get_memory_context,
     generate_legacy_reply,
+    greeting_response_for,
     get_readiness,
     split_into_chunks,
     retrieve_memories,
@@ -420,10 +422,13 @@ class OwnerPreviewView(APIView):
 
         question = question.strip()
         readiness = get_readiness(nominee)
+        memories = []
+        memory_context = []
         try:
-            answer = crisis_response_for(question)
+            answer = crisis_response_for(question) or greeting_response_for(question)
             if answer is None:
                 memories = retrieve_memories(nominee, question)
+                memory_context = get_memory_context(question, memories)
                 answer = generate_legacy_reply(
                     persona,
                     question,
@@ -439,6 +444,7 @@ class OwnerPreviewView(APIView):
         return Response({
             'message': {'role': 'assistant', 'content': answer},
             'readiness': readiness,
+            'memory_context': memory_context,
             'saved': False,
         })
 
@@ -525,7 +531,7 @@ class BeneficiaryChatView(APIView):
         readiness = get_readiness(nominee)
         try:
             question = content.strip()
-            answer = crisis_response_for(question)
+            answer = crisis_response_for(question) or greeting_response_for(question)
             if answer is None:
                 memories = retrieve_memories(nominee, question)
                 conversation = LegacyConversation.objects.filter(

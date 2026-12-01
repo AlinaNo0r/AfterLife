@@ -1,0 +1,197 @@
+:root {
+  --button-primary-background: #594682;
+  --button-primary-hover: #47366f;
+  --button-primary-text: #ffffff;
+  --button-secondary-background: #f0ecf7;
+  --button-secondary-hover: #e4ddee;
+  --button-secondary-text: #302b38;
+  --button-secondary-border: #8b7f9d;
+  --button-focus-ring: #c4b5fd;
+  --button-disabled-background: #6d647a;
+}
+
+.dashboard-shell {
+  --dash-button-bg: #66518f;
+  --dash-button-hover: #54417b;
+  --dash-button-text: #ffffff;
+  --dash-button-secondary-bg: var(--dash-surface-lowest);
+  --dash-button-secondary-hover: var(--dash-surface-high);
+  --dash-button-secondary-text: var(--dash-text);
+  --dash-button-secondary-border: var(--dash-border);
+  --dash-button-focus: #b8a9e8;
+}
+
+.dashboard-shell.light-theme {
+  --dash-button-bg: #4f3f72;
+  --dash-button-hover: #41345f;
+  --dash-button-secondary-bg: #ffffff;
+  --dash-button-secondary-hover: #f1edf6;
+  --dash-button-secondary-text: #302b38;
+  --dash-button-secondary-border: #8b7f9d;
+  --dash-button-focus: #59457e;
+}
+
+button:focus-visible {
+  outline: 3px solid var(--button-focus-ring);
+  outline-offset: 3px;
+}
+
+.dashboard-shell button:focus-visible {
+  outline-color: var(--dash-button-focus);
+}
+
+.submit-button,
+.public-decision-actions button:not(.public-decline),
+.public-password-form button,
+.beneficiary-primary-action {
+  border: 1px solid var(--button-primary-background);
+  background: var(--button-primary-background);
+  color: var(--button-primary-text);
+}
+
+.submit-button:hover:not(:disabled),
+.public-decision-actions button:not(.public-decline):hover:not(:disabled),
+.public-password-form button:hover:not(:disabled),
+.beneficiary-primary-action:hover:not(:disabled) {
+  border-color: var(--button-primary-hover);
+  background: var(--button-primary-hover);
+  filter: none;
+}
+
+.feature-primary-action {
+  border: 1px solid var(--dash-button-bg, var(--button-primary-background));
+  background: var(--dash-button-bg, var(--button-primary-background));
+  color: var(--dash-button-text, var(--button-primary-text));
+}
+
+.feature-primary-action:hover:not(:disabled) {
+  border-color: var(--dash-button-hover, var(--button-primary-hover));
+  background: var(--dash-button-hover, var(--button-primary-hover));
+}
+
+.dashboard-shell .trusted-add-submit,
+.dashboard-shell .ai-btn,
+.dashboard-shell .stay-alive-btn,
+.dashboard-shell .card-action-button,
+.dashboard-shell .vault-item-submit {
+  border-color: var(--dash-button-bg);
+  background: var(--dash-button-bg);
+  color: var(--dash-button-text);
+}
+
+.dashboard-shell .trusted-add-submit:hover:not(:disabled),
+.dashboard-shell .ai-btn:hover:not(:disabled),
+.dashboard-shell .stay-alive-btn:hover:not(:disabled),
+.dashboard-shell .card-action-button:hover:not(:disabled),
+.dashboard-shell .vault-item-submit:hover:not(:disabled) {
+  border-color: var(--dash-button-hover);
+  background: var(--dash-button-hover);
+  color: var(--dash-button-text);
+}
+
+.feature-back-button,
+.credential-action:not(.is-danger),
+.credential-cancel-edit,
+.nominee-assignment button,
+.legacy-preview-clear,
+.trusted-contact-actions button:not(.trusted-text-action),
+.trusted-quorum-form button,
+.public-decision-actions .public-decline,
+.beneficiary-secondary-action,
+.beneficiary-state button,
+.beneficiary-logout {
+  border-color: var(--dash-button-secondary-border, var(--button-secondary-border));
+  background: var(--dash-button-secondary-bg, var(--button-secondary-background));
+  color: var(--dash-button-secondary-text, var(--button-secondary-text));
+}
+
+.feature-back-button:hover:not(:disabled),
+.credential-action:not(.is-danger):hover:not(:disabled),
+.credential-cancel-edit:hover:not(:disabled),
+.nominee-assignment button:hover:not(:disabled),
+.legacy-preview-clear:hover:not(:disabled),
+.trusted-contact-actions button:not(.trusted-text-action):hover:not(:disabled),
+.trusted-quorum-form button:hover:not(:disabled),
+.public-decision-actions .public-decline:hover:not(:disabled),
+.beneficiary-secondary-action:hover:not(:disabled),
+.beneficiary-state button:hover:not(:disabled),
+.beneficiary-logout:hover:not(:disabled) {
+  background: var(--dash-button-secondary-hover, var(--button-secondary-hover));
+  color: var(--dash-button-secondary-text, var(--button-secondary-text));
+}
+
+.dashboard-shell .icon-btn {
+  border: 1px solid var(--dash-button-secondary-border);
+  color: var(--dash-button-secondary-text);
+}
+
+.dashboard-shell .avatar-btn {
+  border-color: var(--dash-button-bg);
+  background: var(--dash-button-bg);
+  color: var(--dash-button-text);
+}
+
+.dashboard-shell .avatar-btn:hover {
+  border-color: var(--dash-button-hover);
+  background: var(--dash-button-hover);
+}
+
+.dashboard-shell .sidebar-logout {
+  color: var(--dash-button-secondary-text);
+}
+
+.dashboard-shell .sidebar-logout:hover {
+  color: var(--dash-text);
+}
+
+.trusted-contact-actions .trusted-text-action {
+  color: var(--dash-button-secondary-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.trusted-contact-actions .trusted-text-action:hover:not(:disabled) {
+  background: var(--dash-button-secondary-hover);
+  color: var(--dash-button-secondary-text);
+}
+
+.feature-primary-action:disabled,
+.submit-button:disabled,
+.public-decision-actions button:disabled,
+.public-password-form button:disabled,
+.beneficiary-primary-action:disabled,
+.dashboard-shell .trusted-add-submit:disabled,
+.dashboard-shell .ai-btn:disabled,
+.dashboard-shell .stay-alive-btn:disabled,
+.dashboard-shell .card-action-button:disabled,
+.dashboard-shell .vault-item-submit:disabled {
+  border-color: var(--button-disabled-background);
+  background: var(--button-disabled-background);
+  color: #ffffff;
+  cursor: not-allowed;
+  filter: none;
+  opacity: 1;
+}
+
+.feature-back-button:disabled,
+.credential-action:not(.is-danger):disabled,
+.credential-cancel-edit:disabled,
+.nominee-assignment button:disabled,
+.legacy-preview-clear:disabled,
+.trusted-contact-actions button:disabled:not(.trusted-text-action),
+.trusted-quorum-form button:disabled,
+.public-decision-actions .public-decline:disabled,
+.beneficiary-secondary-action:disabled,
+.beneficiary-state button:disabled,
+.beneficiary-logout:disabled {
+  background: var(--dash-button-secondary-bg, var(--button-secondary-background));
+  color: var(--dash-button-secondary-text, var(--button-secondary-text));
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.credential-action.is-danger:disabled,
+.legacy-access-remove:disabled,
+.legacy-preview-clear:disabled {
+  opacity: 1;
+}

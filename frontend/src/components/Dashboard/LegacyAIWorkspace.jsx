@@ -170,12 +170,12 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
       const result = await previewLegacyAI(
         Number(effectiveSelectedId),
         question,
-        previewMessages.slice(-6),
+        previewMessages.slice(-4),
       )
       setPreviewMessages((current) => [
         ...current,
         { role: 'user', content: question },
-        result.message,
+        { ...result.message, memory_context: result.memory_context || [] },
       ])
       setPreviewQuestion('')
     } catch (requestError) {
@@ -188,14 +188,13 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
   return (
     <div className="legacy-ai-workspace">
       <section className="feature-content-card legacy-ai-disclosure">
-        <h2>Memory-based support, not model training</h2>
+        <p className="feature-eyebrow">PRIVACY & PROCESSING</p>
+        <h2>Know how memories are used</h2>
         <p>
-          Selected memories, relationship/tone context, and messages are processed by a local Ollama model
-          running on the app server; this app does not send them to a hosted AI provider. The coverage estimate
-          describes available memories; it cannot guarantee personality accuracy or mental-health outcomes.
-          Uploaded files and memory text are also stored in this app's existing database/media storage,
-          which this feature does not encrypt at rest. Only upload material if you trust the person operating
-          the server and agree to this local processing.
+          Selected memories, personal context, and messages are processed by the local AI model on this app
+          server—not a hosted AI provider. The app stores this material without encryption at rest, so its
+          server operator may access it. Replies are AI-generated and may be inaccurate; they are not messages
+          from the person or a substitute for professional care.
         </p>
       </section>
 
@@ -203,13 +202,13 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
         <div className="feature-content-heading">
           <div>
             <p className="feature-eyebrow">BENEFICIARY ACCESS</p>
-            <h2>Legacy AI beneficiaries</h2>
+            <h2>Choose a beneficiary</h2>
           </div>
         </div>
         {accesses.length > 0 && (
           <div className="legacy-beneficiary-picker">
             <label>
-              <span>Configure memories for</span>
+              <span>Currently editing</span>
               <select value={effectiveSelectedId} onChange={(event) => {
                 setSelectedId(event.target.value)
                 setSelectedFile(null)
@@ -233,10 +232,10 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
             </button>
           </div>
         )}
-        {!accesses.length && <p className="feature-empty-state">Assign an accepted beneficiary to start preparing their private memory collection.</p>}
+        {!accesses.length && <p className="feature-empty-state">Grant access to an accepted beneficiary to begin their private memory collection.</p>}
         <form className="legacy-access-form" onSubmit={assignAccess}>
           <label>
-            <span>Add an accepted beneficiary</span>
+            <span>Grant access to</span>
             <select value={nomineeToAssign} onChange={(event) => setNomineeToAssign(event.target.value)} disabled={locked}>
               <option value="">Choose a beneficiary</option>
               {availableBeneficiaries.map((nominee) => (
@@ -254,16 +253,16 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
         <>
           {!dataIsCurrent && <p role="status">Loading beneficiary settings…</p>}
           {dataIsCurrent && persona && (
-            <section className="feature-content-card">
+            <section className="feature-content-card legacy-persona-card">
               <div className="feature-content-heading">
                 <div>
-                  <p className="feature-eyebrow">INDIVIDUAL BOND</p>
-                  <h2>{persona.nominee_name}&apos;s experience</h2>
+                  <p className="feature-eyebrow">PERSONAL SETTINGS</p>
+                  <h2>Shape {persona.nominee_name}&apos;s experience</h2>
                 </div>
               </div>
               <form className="legacy-persona-form" onSubmit={savePersona}>
                 <label>
-                  <span>How did you relate to this beneficiary?</span>
+                  <span>Your relationship and shared context</span>
                   <textarea
                     value={persona.bond_context}
                     maxLength={4000}
@@ -273,7 +272,7 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
                   />
                 </label>
                 <label>
-                  <span>Voice and communication preferences</span>
+                  <span>Preferred tone</span>
                   <input
                     value={persona.voice_preferences}
                     maxLength={500}
@@ -306,9 +305,8 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
                 <label className="legacy-inline-check legacy-consent-check">
                   <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} disabled={locked} />
                   <span>
-                    I consent to processing selected memories, relationship/tone context, and conversation
-                    messages with the local Ollama model running on the app server. I understand the server
-                    operator may access data stored by this app and that memories are not encrypted at rest.
+                    I consent to local processing of these memories and messages. I understand stored data is
+                    not encrypted at rest and the server operator may access it.
                   </span>
                 </label>
                 <button type="submit" className="feature-primary-action" disabled={busy || locked}>
@@ -322,28 +320,43 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
             <section className="feature-content-card legacy-preview-card">
               <div className="feature-content-heading">
                 <div>
-                  <p className="feature-eyebrow">PRIVATE OWNER PREVIEW</p>
-                  <h2>Test the experience before release</h2>
+                  <p className="feature-eyebrow">PRIVATE PREVIEW</p>
+                  <h2>Preview a response</h2>
                 </div>
               </div>
               <p className="feature-supporting-copy">
-                Preview questions and selected memories are processed by the local Ollama model under your saved consent.
-                This conversation is temporary, is not saved to beneficiary chat history, and is not
-                visible to {persona.nominee_name}.
+                Try a question with the selected memories and tone. This private preview is temporary and
+                is not visible to {persona.nominee_name} or saved to their chat history.
               </p>
               <div className="legacy-preview-messages" aria-live="polite">
                 {previewMessages.length === 0
-                  ? <p className="legacy-preview-empty">Ask a question to test the current memories and tone.</p>
+                  ? <p className="legacy-preview-empty">Your preview conversation will appear here.</p>
                   : previewMessages.map((message, index) => (
                     <article className={`legacy-chat-message ${message.role}`} key={`${index}-${message.role}`}>
                       <strong>{message.role === 'assistant' ? 'Preview reply' : 'Your test question'}</strong>
                       <p>{message.content}</p>
+                      {message.role === 'assistant' && (
+                        <details className="legacy-preview-context">
+                          <summary>
+                            Memory context supplied ({message.memory_context?.length || 0})
+                          </summary>
+                          {message.memory_context?.length
+                            ? message.memory_context.map((memory, memoryIndex) => (
+                              <blockquote key={`${memory.category}-${memoryIndex}`}>
+                                <strong>{memory.category.replaceAll('_', ' ')}</strong>
+                                <p>{memory.text}</p>
+                              </blockquote>
+                            ))
+                            : <p>No relevant saved memories were retrieved for this question.</p>}
+                          <small>These excerpts were supplied to the model; this does not guarantee its reply used them correctly.</small>
+                        </details>
+                      )}
                     </article>
                   ))}
               </div>
               <form className="legacy-preview-form" onSubmit={sendPreview}>
                 <label>
-                  <span>Ask a test question</span>
+                  <span>Your question</span>
                   <textarea
                     value={previewQuestion}
                     maxLength={2000}
@@ -381,8 +394,8 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
             <section className="feature-content-card legacy-readiness-card">
               <div className="feature-content-heading">
                 <div>
-                  <p className="feature-eyebrow">{readiness.label}</p>
-                  <h2>{readiness.level === 'limited' ? 'More memories are needed' : readiness.level === 'developing' ? 'Memory coverage is growing' : 'Broad memory coverage'}</h2>
+                  <p className="feature-eyebrow">MEMORY READINESS</p>
+                  <h2>Memory coverage</h2>
                 </div>
                 <strong className="legacy-readiness-score">{readiness.score}%</strong>
               </div>
@@ -413,14 +426,14 @@ function LegacyAIWorkspace({ nominees, accesses, onAssign, onRemove, locked }) {
             </section>
           )}
 
-          <section className="feature-content-card">
+          <section className="feature-content-card legacy-memory-card">
             <div className="feature-content-heading">
               <div>
-                <p className="feature-eyebrow">ADD CONTEXT</p>
-                <h2>Upload memories or add text</h2>
+                <p className="feature-eyebrow">MEMORY LIBRARY</p>
+                <h2>Add memories</h2>
               </div>
             </div>
-            <p>Supported: PDF, TXT, or Markdown up to 5 MB. Choose memories relevant to {persona?.nominee_name || 'this beneficiary'}; they are not shared with other beneficiaries unless you upload them for each person.</p>
+            <p>Use a PDF, TXT, or Markdown file (up to 5 MB), or add text. These memories are only used for {persona?.nominee_name || 'this beneficiary'}.</p>
             {!consent && <p className="legacy-readiness-warning">Save the local AI processing consent above before uploading.</p>}
             <form className="legacy-upload-form" onSubmit={uploadMemory}>
               <label>

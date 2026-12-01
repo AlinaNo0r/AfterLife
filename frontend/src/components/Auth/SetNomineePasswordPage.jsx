@@ -47,8 +47,8 @@ function SetNomineePasswordPage() {
         ) : (
           <form className="public-password-form" onSubmit={submit}>
             <p className="public-decision-copy">
-              Create a password to sign in and view assets that have been released
-              to you. The link can only be used while it remains valid.
+              Create a secure password to sign in to your AfterLife account.
+              This link can only be used while it remains valid.
             </p>
             <label>
               <span>New password</span>

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import AuthTabs from './AuthTabs.jsx'
-import { loginUser, registerUser } from '../../services/authService.js'
+import { loginUser, registerUser, requestPasswordReset } from '../../services/authService.js'
 import { showAppToast } from '../../services/toastService.js'
 
 const EMPTY_FORM = {
@@ -66,6 +66,7 @@ function AuthPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [mode, setMode] = useState(location.pathname === '/signup' ? 'signup' : 'login')
+  const [showForgotPassword, setShowForgotPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
   const [countryCode, setCountryCode] = useState('+92')
   const [message, setMessage] = useState('')
@@ -130,8 +131,8 @@ function AuthPage() {
         })
         localStorage.setItem('accessToken', data.access)
         localStorage.setItem('refreshToken', data.refresh)
-        navigate(data.is_nominee_account
-          ? '/beneficiary/legacy-chat'
+        navigate(data.is_beneficiary_account
+          ? '/beneficiary/assets'
           : data.onboarding_completed ? '/dashboard' : '/onboarding', { replace: true })
       } else {
         await registerUser({
@@ -162,15 +163,69 @@ function AuthPage() {
 
   const handleModeChange = (nextMode) => {
     setMode(nextMode)
+    setShowForgotPassword(false)
     navigate(nextMode === 'login' ? '/login' : '/signup')
     setMessage('')
     resetForm()
   }
 
+  const handlePasswordResetRequest = async (event) => {
+    event.preventDefault()
+    setMessage('')
+    setIsSubmitting(true)
+    try {
+      const result = await requestPasswordReset(formData.email)
+      setMessage(result.message)
+      showAppToast('If an active account matches that email, a reset link is on its way.', 'success', 'Check your email')
+    } catch (error) {
+      setMessage(error.message || 'Could not request a password reset.')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
   return (
     <main className="auth-page">
-      <section className="auth-panel" aria-label={`${mode === 'login' ? 'Login' : 'Sign up'} form`}>
+      <section
+        className="auth-panel"
+        aria-label={showForgotPassword
+          ? 'Password reset request form'
+          : `${mode === 'login' ? 'Login' : 'Sign up'} form`}
+      >
         <div className="auth-panel-inner">
+          {showForgotPassword ? (
+            <div className="forgot-password-panel">
+              <p className="auth-eyebrow">ACCOUNT RECOVERY</p>
+              <h1>Reset your password</h1>
+              <p>Enter your account email and we’ll send a secure reset link if it matches an active account.</p>
+              <form onSubmit={handlePasswordResetRequest}>
+                <label>
+                  <span>Email</span>
+                  <input
+                    type="email"
+                    name="email"
+                    value={formData.email}
+                    onChange={handleChange}
+                    placeholder="Email"
+                    autoComplete="email"
+                    required
+                  />
+                </label>
+                <button className="submit-button" type="submit" disabled={isSubmitting}>
+                  {isSubmitting ? 'Sending…' : 'Send reset link'}
+                </button>
+                {message && <p className="form-message" role="status">{message}</p>}
+                <button
+                  className="text-button"
+                  type="button"
+                  onClick={() => { setShowForgotPassword(false); setMessage('') }}
+                >
+                  Back to sign in
+                </button>
+              </form>
+            </div>
+          ) : (
+            <>
           <AuthTabs mode={mode} onModeChange={handleModeChange} />
 
           <form onSubmit={handleSubmit}>
@@ -282,7 +337,13 @@ function AuthPage() {
                   <input type="checkbox" checked={rememberMe} onChange={() => setRememberMe(!rememberMe)} />
                   <span>Remember me</span>
                 </label>
-                <button type="button" className="text-button">Forgot password?</button>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => { setShowForgotPassword(true); setMessage('') }}
+                >
+                  Forgot password?
+                </button>
               </div>
             )}
 
@@ -299,6 +360,8 @@ function AuthPage() {
 
             {message && <p className="form-message" role="status">{message}</p>}
           </form>
+            </>
+          )}
         </div>
       </section>
     </main>

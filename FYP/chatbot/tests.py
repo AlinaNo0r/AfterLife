@@ -8,7 +8,13 @@ from rest_framework.test import APIClient
 
 from FYP_app.models import LegacyAIAccess, Nominee, NomineeRole, User, UserProfile
 
-from .models import BeneficiaryPersona, LegacyConversation, LegacyMessage, MemorySource
+from .models import (
+    BeneficiaryPersona,
+    LegacyConversation,
+    LegacyMessage,
+    MemoryChunk,
+    MemorySource,
+)
 
 
 @override_settings(MEDIA_ROOT=tempfile.gettempdir())
@@ -131,8 +137,12 @@ class LegacyAIAPITests(TestCase):
         self.assertEqual(self.client_readiness(other)['word_count'], 0)
 
     def test_owner_can_preview_a_reply_without_creating_beneficiary_chat_history(self):
+        memory = type('MemoryExcerpt', (), {
+            'category': 'relationships',
+            'text': 'We used to have tea together every Sunday.',
+        })()
         with (
-            patch('chatbot.views.retrieve_memories', return_value=[]),
+            patch('chatbot.views.retrieve_memories', return_value=[memory]),
             patch(
                 'chatbot.views.generate_legacy_reply',
                 return_value='This is a private preview reply.',
@@ -150,12 +160,111 @@ class LegacyAIAPITests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['message']['content'], 'This is a private preview reply.')
         self.assertFalse(response.data['saved'])
+        self.assertEqual(response.data['memory_context'], [{
+            'category': 'relationships',
+            'text': 'We used to have tea together every Sunday.',
+        }])
         self.assertFalse(LegacyConversation.objects.exists())
         self.assertFalse(LegacyMessage.objects.exists())
         self.assertEqual(
             generate_reply.call_args.kwargs['conversation_history'],
             [{'role': 'user', 'content': 'Hello'}],
         )
+
+    def test_owner_preview_greeting_uses_a_localized_safe_reply_without_model_call(self):
+        with (
+            patch('chatbot.views.retrieve_memories') as retrieve,
+            patch('chatbot.views.generate_legacy_reply') as generate_reply,
+        ):
+            response = self.owner_client.post(
+                f'/api/legacy-ai/owner/preview/{self.nominee.id}/',
+                {'message': 'assalam o alaikum'},
+                format='json',
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Wa alaikum assalam', response.data['message']['content'])
+        self.assertFalse(response.data['memory_context'])
+        retrieve.assert_not_called()
+        generate_reply.assert_not_called()
+
+    def test_exact_memory_question_returns_saved_fact_without_roleplaying(self):
+        from .services import generate_legacy_reply
+
+        memory = type('MemoryExcerpt', (), {
+            'category': 'relationships',
+            'text': 'When she walked in wearing red, I had to look away because I was crying.',
+        })()
+        with patch('chatbot.services.urllib.request.urlopen') as ollama_request:
+            answer = generate_legacy_reply(
+                self.persona,
+                'Why did you cry that day?',
+                [memory],
+                {'ready_for_personalized_responses': True},
+            )
+
+        self.assertIn('because I was crying', answer)
+        self.assertIn('Your saved memories say', answer)
+        ollama_request.assert_not_called()
+
+    def test_retrieval_prefers_matching_words_and_deduplicates_duplicate_uploads(self):
+        from .services import retrieve_memories
+
+        relevant_text = 'When she walked in wearing red, I had to look away because I was crying.'
+        for index, text in enumerate((
+            'Our family had many wonderful days together.',
+            relevant_text,
+            relevant_text,
+        )):
+            source = MemorySource.objects.create(
+                user=self.owner,
+                display_name=f'Memory {index}',
+                status='ready',
+            )
+            source.beneficiaries.add(self.nominee)
+            MemoryChunk.objects.create(
+                source=source,
+                text=text,
+                category='relationships',
+                word_count=len(text.split()),
+                embedding=[0.99, 0.01] if index == 0 else [0.2, 0.8],
+            )
+
+        with patch('chatbot.services.embed_texts', return_value=[[1.0, 0.0]]):
+            memories = retrieve_memories(self.nominee, 'Why did you cry that day?')
+
+        self.assertEqual(memories[0].text, relevant_text)
+        self.assertEqual(sum(memory.text == relevant_text for memory in memories), 1)
+
+    def test_roleplay_output_from_local_model_is_replaced_with_grounded_reply(self):
+        from .services import generate_legacy_reply
+
+        memory = type('MemoryExcerpt', (), {
+            'category': 'relationships',
+            'text': 'Once she made biryani that was so salty, we drank three glasses of water.',
+        })()
+        with (
+            patch('chatbot.services.urllib.request.urlopen') as fake_response,
+            override_settings(
+                LEGACY_OLLAMA_MODEL='gemma3:1b',
+                LEGACY_OLLAMA_URL='http://127.0.0.1:11434',
+            ),
+        ):
+            fake_response.return_value.__enter__.return_value.read.return_value = json.dumps({
+                'message': {
+                    'content': '(A gentle smile) I remember when we cooked together and I am here with you.'
+                },
+            }).encode('utf-8')
+            answer = generate_legacy_reply(
+                self.persona,
+                'I burned the biryani again today.',
+                [memory],
+                {'ready_for_personalized_responses': True},
+            )
+
+        self.assertIn('Your saved memory mentions', answer)
+        self.assertIn('three glasses of water', answer)
+        self.assertNotIn('I remember', answer)
 
     def test_owner_preview_requires_saved_provider_consent(self):
         self.persona.owner_data_consent_at = None
@@ -303,7 +412,13 @@ class LegacyAIAPITests(TestCase):
         body = json.loads(request.data.decode('utf-8'))
         self.assertEqual(body['model'], 'qwen2.5:3b')
         self.assertFalse(body['stream'])
+        self.assertEqual(body['keep_alive'], '10m')
+        self.assertEqual(body['options']['num_predict'], 160)
+        self.assertEqual(body['options']['num_ctx'], 4096)
         self.assertEqual(body['messages'][-1]['content'], 'Tell me something about our family.')
+        system_prompt = body['messages'][0]['content']
+        self.assertIn('Never impersonate the deceased', system_prompt)
+        self.assertIn('Never invent or guess memories', system_prompt)
 
     def test_chat_is_blocked_until_owner_release(self):
         self.profile.status = 'active'

@@ -165,10 +165,9 @@ export function LegacyAICard({ onNavigate }) {
         </div>
         <span className="card-label">LEGACY AI</span>
       </div>
-      <h3>A voice shaped by its owner.</h3>
+      <h3>A companion grounded in shared memories.</h3>
       <p>
-        A conversational digital twin, shaped by its owner’s personality and
-        memories, for trusted-circle members to access when permitted.
+        Prepare a private, memory-based companion for each accepted beneficiary.
       </p>
       <button
         className="card-action-button"

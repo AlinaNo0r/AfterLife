@@ -6,6 +6,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Moon,
+  Settings,
   Sparkles,
   Sun,
   UsersRound,
@@ -20,6 +21,7 @@ import {
   deleteVaultItem,
   getCredentials,
   getCurrentUser,
+  getUserProfileSettings,
   getLegacyAIAccess,
   getNominees,
   getTrustedCircleSettings,
@@ -30,7 +32,9 @@ import {
   updateCredential,
   updateNominee,
   updateTrustedCircleSettings,
+  updateUserProfileSettings,
   updateVaultItem,
+  changeUserPassword,
 } from '../../services/authService.js'
 import {
   CapsulesCard,
@@ -50,6 +54,7 @@ const NAV_ITEMS = [
   { id: 'hidden-keys', label: 'Hidden Keys', icon: KeyRound },
   { id: 'memory-capsules', label: 'Vault Items', icon: Archive },
   { id: 'legacy-ai', label: 'Legacy AI', icon: Sparkles },
+  { id: 'account-settings', label: 'Account settings', icon: Settings },
 ]
 
 function getList(data) {
@@ -71,6 +76,8 @@ function DashboardPage() {
   const [credentials, setCredentials] = useState([])
   const [vaultItems, setVaultItems] = useState([])
   const [trustedCircleSettings, setTrustedCircleSettings] = useState(null)
+  const [accountSettings, setAccountSettings] = useState(null)
+  const [accountSettingsError, setAccountSettingsError] = useState('')
   const [legacyAIAccess, setLegacyAIAccess] = useState([])
   const [loading, setLoading] = useState(true)
   const [lastPulse, setLastPulse] = useState(null)
@@ -89,6 +96,7 @@ function DashboardPage() {
         credentialsResult,
         vaultItemsResult,
         settingsResult,
+        accountSettingsResult,
         legacyAIAccessResult,
       ] = await Promise.allSettled([
         getCurrentUser(),
@@ -96,6 +104,7 @@ function DashboardPage() {
         getCredentials(),
         getVaultItems(),
         getTrustedCircleSettings(),
+        getUserProfileSettings(),
         getLegacyAIAccess(),
       ])
 
@@ -108,6 +117,13 @@ function DashboardPage() {
       setCredentials(credentialsResult.status === 'fulfilled' ? getList(credentialsResult.value) : [])
       setVaultItems(vaultItemsResult.status === 'fulfilled' ? getList(vaultItemsResult.value) : [])
       setTrustedCircleSettings(settingsResult.status === 'fulfilled' ? settingsResult.value : null)
+      if (accountSettingsResult.status === 'fulfilled') {
+        setAccountSettings(accountSettingsResult.value)
+        setAccountSettingsError('')
+      } else {
+        setAccountSettings(null)
+        setAccountSettingsError(accountSettingsResult.reason?.message || 'Could not load your account settings.')
+      }
       setLegacyAIAccess(legacyAIAccessResult.status === 'fulfilled' ? getList(legacyAIAccessResult.value) : [])
       if (nomineesResult.status === 'rejected') {
         showAppToast(nomineesResult.reason?.message || 'Could not load your trusted contacts.', 'error', 'Trusted Circle')
@@ -142,6 +158,9 @@ function DashboardPage() {
       setLastPulse(response.last_seen)
       setTrustedCircleSettings((current) => current
         ? { ...current, status: 'active', quorum_frozen: false }
+        : current)
+      setAccountSettings((current) => current
+        ? { ...current, status: 'active' }
         : current)
       showAppToast(response.message || 'Check-in received. Your vault is active.', 'success', 'Check-in')
     } catch (error) {
@@ -192,6 +211,45 @@ function DashboardPage() {
     const result = await updateTrustedCircleSettings({ witness_quorum: requiredPeopleCount })
     setTrustedCircleSettings(result)
     return result
+  }
+
+  const handleReloadAccountSettings = async () => {
+    try {
+      const result = await getUserProfileSettings()
+      setAccountSettings(result)
+      setAccountSettingsError('')
+    } catch (error) {
+      setAccountSettingsError(error.message || 'Could not load your account settings.')
+    }
+  }
+
+  const handleSaveTimeoutDays = async (settings) => {
+    try {
+      const result = await updateUserProfileSettings(settings)
+      setAccountSettings(result)
+      setAccountSettingsError('')
+      showAppToast(
+        settings.timeout_seconds
+          ? 'The 10-second test timer is enabled.'
+          : 'Your inactivity setting has been saved.',
+        'success',
+        'Settings updated',
+      )
+    } catch (error) {
+      showAppToast(error.message || 'Could not update your inactivity setting.', 'error', 'Settings not saved')
+    }
+  }
+
+  const handleChangePassword = async (passwordData) => {
+    try {
+      const result = await changeUserPassword(passwordData)
+      localStorage.removeItem('accessToken')
+      localStorage.removeItem('refreshToken')
+      showAppToast(result.message || 'Password changed. Please sign in again.', 'success', 'Password updated')
+      navigate('/login', { replace: true })
+    } catch (error) {
+      showAppToast(error.message || 'Could not change your password.', 'error', 'Password not changed')
+    }
   }
 
   const handleCreateCredential = async (data) => {
@@ -310,7 +368,15 @@ function DashboardPage() {
             <button type="button" className="icon-btn" title="Notifications" aria-label="Notifications" onClick={() => showAppToast('You are all caught up.', 'info', 'Notifications')}>
               <Bell size={18} strokeWidth={1.8} aria-hidden="true" />
             </button>
-            <button type="button" className="avatar-btn" title="Log out" aria-label={`Log out ${fullName}`} onClick={handleLogout}>{initials}</button>
+            <button
+              type="button"
+              className="avatar-btn"
+              title="Account settings"
+              aria-label={`Open account settings for ${fullName}`}
+              onClick={() => handleNavigate('account-settings')}
+            >
+              {initials}
+            </button>
           </div>
         </header>
 
@@ -322,6 +388,8 @@ function DashboardPage() {
               credentials={credentials}
               items={vaultItems}
               trustedCircleSettings={trustedCircleSettings}
+              accountSettings={accountSettings}
+              accountSettingsError={accountSettingsError}
               legacyAIAccess={legacyAIAccess}
               isLightTheme={theme === 'light'}
               onCreateNominee={handleCreateNominee}
@@ -329,6 +397,9 @@ function DashboardPage() {
               onDeleteNominee={handleDeleteNominee}
               onResendInvitation={handleResendInvitation}
               onSaveRequiredPeopleCount={handleSaveRequiredPeopleCount}
+              onReloadAccountSettings={handleReloadAccountSettings}
+              onSaveTimeoutDays={handleSaveTimeoutDays}
+              onChangePassword={handleChangePassword}
               onCreateCredential={handleCreateCredential}
               onAssignCredential={handleAssignCredential}
               onUpdateCredential={handleUpdateCredential}

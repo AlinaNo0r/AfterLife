@@ -396,12 +396,18 @@ function TrustedCircleManager({
           assigned assets are shared. Missing a check-in alone will never share
           your assets. This number locks when a check-in warning starts.
         </p>
+        {settings?.single_witness_test_enabled && (
+          <p className="feature-supporting-copy" role="note">
+            Local test mode: set this to one to test the release flow with one
+            accepted witness. This option is unavailable outside local testing.
+          </p>
+        )}
         <form className="trusted-quorum-form" onSubmit={handleSaveRequiredPeople}>
           <label htmlFor="required-confirmations">How many people must confirm?</label>
           <input
             id="required-confirmations"
             type="number"
-            min="2"
+            min={settings?.single_witness_test_enabled ? '1' : '2'}
             max="20"
             value={requiredPeopleCount}
             onChange={(event) => setRequiredPeopleDraft(event.target.value)}

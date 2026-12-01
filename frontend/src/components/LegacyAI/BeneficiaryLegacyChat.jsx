@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   getBeneficiaryLegacyAI,
   getBeneficiaryLegacyChat,
@@ -138,21 +139,23 @@ function BeneficiaryLegacyChat() {
   return (
     <main className="legacy-chat-page">
       <section className="legacy-chat-card">
-        <header>
-          <p className="feature-eyebrow">A MEMORY-BASED COMPANION</p>
-          <h1>A space to remember {profile.owner_name}</h1>
-          <p>This is an AI memorial companion, not the person who died, a therapist, or a substitute for support from people you trust.</p>
+        <header className="legacy-chat-header">
+          <div>
+            <p className="legacy-chat-eyebrow">PRIVATE LEGACY AI</p>
+            <h1>Remembering {profile.owner_name}</h1>
+            <p>A memory-based companion—not the person, professional care, or a replacement for people you trust.</p>
+          </div>
+          <Link className="legacy-chat-back" to="/beneficiary/assets">Released items</Link>
         </header>
 
         {!profile.beneficiary_processing_consent ? (
           <form className="legacy-consent-form" onSubmit={acceptNotice}>
             <h2>Before you start</h2>
             <p>
-              Your messages, recent chat history, selected memory excerpts, and owner-provided relationship context
-              from {profile.owner_name} will be processed by the local Ollama model running on the app server.
-              This app does not send them to a hosted AI provider, but the server operator may access data stored
-              by the app. Replies may be incomplete and are not therapy or a message from the deceased. Chat history
-              is stored by this app and is not encrypted at rest; withdrawing consent deletes the local chat history.
+              Your messages, chat history, selected memories, and relationship context are processed by the local AI
+              model on this app server, not a hosted provider. This app stores chat history without encryption at
+              rest, so its server operator may access it. Replies may be incomplete and are not a message from
+              {` ${profile.owner_name}`} or professional care. Withdrawing consent deletes this chat history.
             </p>
             <label className="legacy-inline-check">
               <input type="checkbox" checked={acceptedNotice} onChange={(event) => setAcceptedNotice(event.target.checked)} required />
@@ -180,6 +183,9 @@ function BeneficiaryLegacyChat() {
               </p>
             )}
             <div className="legacy-chat-messages" aria-live="polite">
+              {messages.length === 0 && (
+                <p className="legacy-chat-empty">Start with a question or a memory you would like to revisit.</p>
+              )}
               {messages.map((item, index) => (
                 <article className={`legacy-chat-message ${item.role}`} key={`${item.created_at || 'new'}-${index}`}>
                   <strong>{item.role === 'assistant' ? 'Legacy AI' : 'You'}</strong>

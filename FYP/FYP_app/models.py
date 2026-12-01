@@ -245,6 +245,11 @@ class UserProfile(models.Model):
         default=7,
         help_text="Days of inactivity before warning triggers"
     )
+    timeout_seconds = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        help_text="Development-only inactivity timeout for release-flow testing",
+    )
     onboarding_completed = models.BooleanField(default=False)
     released_at = models.DateTimeField(
         null=True,
