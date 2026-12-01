@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './App.css'
+import './styles/button-contrast.css'
 import AppToastHost from './components/AppToastHost.jsx'
 import BeneficiaryAssetsPage from './components/Beneficiary/BeneficiaryAssetsPage.jsx'
 import AuthPage from './components/Auth/AuthPage.jsx'
